@@ -44,7 +44,7 @@ const SPEED_OPTIONS = [
 // ترتيب أزرار الشريط السفلي (من اليمين لليسار على الشاشة): العلامات المرجعية ← الفهرس ← التفسير.
 // لتغيير الترتيب عدّل هذه المصفوفة فقط. (تُعرض بـ row-reverse لأن التطبيق LTR والنص عربي)
 const BOTTOM_ACTIONS = [
-  { key: 'bookmarks', label: 'العلامات', Icon: Bookmark },
+  { key: 'bookmarks', label: 'وضع علامة', Icon: Bookmark },
   { key: 'index', label: 'الفهرس', Icon: List },
   { key: 'tafsir', label: 'التفسير', Icon: BookOpen },
 ] as const;
@@ -372,10 +372,10 @@ export default function QuranScreen() {
             {/* رقم الصفحة + اسم السورة في صف واحد على خط قاعدة واحد، وفاصل واحد بينهما.
                 (التخطيط LTR فالرقم يُوضع أولاً ليظهر على يسار اسم السورة) */}
             <View style={styles.titleRow}>
-              <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>{currentPage}</Text>
+              <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>ص {currentPage}</Text>
               <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>•</Text>
               <Text style={[styles.headerTitle, { color: palette.textPrimary }]} numberOfLines={1}>
-                {surah?.name || 'القرآن الكريم'}
+                 سورة {surah?.name || 'القرآن الكريم'}
               </Text>
             </View>
             <Text style={[styles.headerJuz, { color: palette.accent }]}>الجزء {juz}</Text>
@@ -386,9 +386,10 @@ export default function QuranScreen() {
         </TouchableOpacity>
 
         {/* مكان فارغ بنفس عرض زر القائمة ليبقى العنوان في المنتصف تماماً */}
-        <View style={styles.headerButton}>
-          <View style={{ width: 24, height: 24 }} />
-        </View>
+
+        <TouchableOpacity style={styles.headerButton} onPress={() => router.push('/bookmarks' as any)}>
+          <Bookmark size={24} color={palette.textPrimary} />
+        </TouchableOpacity>
       </View>
 
       <View
