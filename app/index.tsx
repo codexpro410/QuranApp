@@ -94,14 +94,14 @@ export default function QuranScreen() {
   const isLandscape = width > height;
   const listRef = useRef<FlatList<number>>(null);
 
-  // ── الصفحة ملء الشاشة بالكامل (تحت شريط الحالة وشريط التنقل الشفافين) كما في النسخة القديمة ──
-  // لا نخصم المناطق الآمنة: الهيدر والفوتر عائمان ويعوّضان الإزاحة بالـpadding الخاص بهما.
+  // ── نفس مقاس الصفحة تماماً (ملء الشاشة) لكن مُزاحة لأسفل بمقدار شريط الحالة ──
+  // الحجم لم يتغير؛ الزائد من أسفل الصفحة يقع خلف شريط التنقل (هامش الصفحة السفلي فارغ أصلاً).
   const frameWidth = width;
   const frameHeight = Math.max(0, height - keyboardHeight);
 
   const portraitFrame: PageFrame = useMemo(
-    () => ({ width: frameWidth, height: frameHeight, top: 0, left: 0 }),
-    [frameWidth, frameHeight],
+    () => ({ width: frameWidth, height: frameHeight, top: insets.top, left: 0 }),
+    [frameWidth, frameHeight, insets.top],
   );
 
   // أفقي: 90% من العرض مع تمرير رأسي (النسبة من إعدادات «أبعاد صفحة المصحف»)
