@@ -10,17 +10,20 @@
  *  مكانه constants/pageStyles.ts مع صور النهار/الليل، وخلفية الشاشة حول الصفحة
  *  تُحسب منه تلقائياً بـ getPagePaperColor فلا تحتاج أي قيمة هنا.
  *
- *  بالِتان وواحد نشِط: cream (النهاري) و night (الليلي)،
- *  والاختيار حسب نمط الصفحة: night ← night، وأي نمط نهاري ← cream.
+ *  ثلاث بالِتات: light (فاتح) و dark (داكن) و night (الليلي للقراءة).
+ *  الاختيار: نمط الصفحة night ← night، وإلا وضع التطبيق (داكن ← dark، فاتح ← light).
  * ══════════════════════════════════════════════════════════════════════════
  */
 import type { PageColorMode } from './pageStyles';
 
-export type MushafPaletteId = 'cream' | 'night';
+export type MushafPaletteId = 'light' | 'dark' | 'night';
 
 export interface MushafPalette {
   id: MushafPaletteId;
-  /** هل الواجهة داكنة؟ (لأيقونات شريط الحالة وأزرار التنقل) */
+  /**
+   * هل الواجهة داكنة؟ true ← أيقونات شريط الحالة/التنقل بيضاء، ويُرسم شريطا النظام (أعلى/أسفل)
+   * بالأسود، وإلا فأيقونات داكنة بلا شريطين.
+   */
   dark: boolean;
   /**
    * لون خلفية الشاشة عندما تكون الصفحة بلا تلوين (صور الوضع الليلي).
@@ -48,19 +51,34 @@ export interface MushafPalette {
 }
 
 export const MUSHAF_PALETTES: Record<MushafPaletteId, MushafPalette> = {
-  /** النهاري (الكريمي) — ألوان صاحب التطبيق */
-  cream: {
-    id: 'cream',
+  /** الفاتح — ألوان الكريمي الأصلية (ورقي) */
+  light: {
+    id: 'light',
     dark: false,
     chromeBg: '#F5E8C5',
     chromeBorder: '#87622E',
-    chromeButtonBg: '#F5E8C5',
+    chromeButtonBg: '#EBDBAF',
     textPrimary: '#5D502E',
     textSecondary: '#87622E',
     accent: '#B8341D',
     accentText: '#F5E8C5',
     toastBg: '#B8341D',
     toastText: '#F5E8C5',
+  },
+
+  /** الداكن — ألوان الهيدر والفوتر الداكنة */
+  dark: {
+    id: 'dark',
+    dark: true,
+    chromeBg: '#1A1A1A',
+    chromeBorder: '#333333',
+    chromeButtonBg: '#252525',
+    textPrimary: '#F0F0F0',
+    textSecondary: '#B8B8B8',
+    accent: '#D4AF37',
+    accentText: '#0D0D0D',
+    toastBg: '#D4AF37',
+    toastText: '#0D0D0D',
   },
 
   /**
@@ -83,7 +101,8 @@ export const MUSHAF_PALETTES: Record<MushafPaletteId, MushafPalette> = {
   },
 };
 
-/** البالِت النشِط لمصحف حسب نمط الصفحة المختار. */
-export function getMushafPalette(pageMode: PageColorMode): MushafPalette {
-  return pageMode === 'night' ? MUSHAF_PALETTES.night : MUSHAF_PALETTES.cream;
+/** البالِت النشِط لمصحف: النمط الليلي له بالِته، وغيره يتبع وضع التطبيق (فاتح/داكن). */
+export function getMushafPalette(pageMode: PageColorMode, themeMode: 'light' | 'dark'): MushafPalette {
+  if (pageMode === 'night') return MUSHAF_PALETTES.night;
+  return themeMode === 'dark' ? MUSHAF_PALETTES.dark : MUSHAF_PALETTES.light;
 }

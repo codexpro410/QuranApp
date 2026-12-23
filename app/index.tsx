@@ -20,6 +20,8 @@ import SystemBars from '@/components/SystemBars';
 import { BookmarkType, getBookmarkColor, getBookmarkLabel, useBookmarks } from '@/contexts/BookmarkContext';
 import { getPagePaperColor } from '@/constants/pageStyles';
 import { usePageColor } from '@/contexts/PageColorContext';
+import { useTheme } from '@/contexts/ThemeContext';
+import { getMushafPalette } from '@/constants/mushafColors';
 import { useScreenAwake } from '@/hooks/useScreenAwake';
 import {
   TOTAL_PAGES,
@@ -84,7 +86,9 @@ export default function QuranScreen() {
   const keyboardHeight = useKeyboardHeight();
   // ألوان الهيدر/الفوتر/رقم الصفحة من البالِت الواحد في constants/mushafColors.ts،
   // وخلفية الشاشة تُحسب من تلوين صفحة المصحف نفسها (getPagePaperColor) فلا يظهر خط بين الصفحة والشريط المتبقي.
-  const { pageMode, mushafWidth, mushafHeight, palette } = usePageColor();
+  const { pageMode, mushafWidth, mushafHeight } = usePageColor();
+  const { mode: themeMode } = useTheme();
+  const palette = useMemo(() => getMushafPalette(pageMode, themeMode), [pageMode, themeMode]);
   const pageBg = palette.pageBgOverride ?? getPagePaperColor(pageMode);
   const {
     currentPage, setCurrentPage, isLoaded, jumpRequest,
@@ -316,7 +320,14 @@ export default function QuranScreen() {
   // ════════ الوضع العمودي ════════
   return (
     <View style={[styles.container, { backgroundColor: pageBg }]}>
+      {/* الوضع الداكن: شريطا الحالة والتنقل أسودان بأيقونات بيضاء. الفاتح: أيقونات داكنة فوق الورق */}
       <SystemBars light={palette.dark} />
+      {palette.dark && (
+        <>
+          <View pointerEvents="none" style={[styles.systemStrip, { top: 0, height: insets.top }]} />
+          <View pointerEvents="none" style={[styles.systemStrip, { bottom: 0, height: insets.bottom }]} />
+        </>
+      )}
       {/* الصفحة تُرسم بأكبر مقاس ممكن بنسبة الصورة الحقيقية داخل المساحة الآمنة،
           والهيدر والفوتر عائمان فوقها بـ position:absolute فلا يأخذان أي مساحة تخطيط.
           أي شريط متبقٍّ هو فرق نسبة الصورة نفسه، ولونه = لون ورق الصفحة فلا يُرى. */}
@@ -437,6 +448,7 @@ export default function QuranScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   list: { flex: 1 },
+  systemStrip: { position: 'absolute', left: 0, right: 0, zIndex: 5, backgroundColor: '#000' },
   header: {
     position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
