@@ -2,11 +2,14 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { DEFAULT_PAGE_STYLE, PageColorMode, migratePageStyle } from '@/constants/pageStyles';
+import { getMushafPalette, type MushafPalette } from '@/constants/mushafColors';
 
-export type { PageColorMode };
+export type { PageColorMode, MushafPalette };
 
 type PageColorContextType = {
   pageMode: PageColorMode;
+  /** البالِت النشِط لألوان شاشة المصحف (المصدر الوحيد: constants/mushafColors.ts) */
+  palette: MushafPalette;
   setPageMode: (mode: PageColorMode) => void;
   mushafWidth: number;
   mushafHeight: number;
@@ -16,6 +19,7 @@ type PageColorContextType = {
 
 const PageColorContext = createContext<PageColorContextType>({
   pageMode: DEFAULT_PAGE_STYLE,
+  palette: getMushafPalette(DEFAULT_PAGE_STYLE),
   setPageMode: () => {},
   mushafWidth: 750,
   mushafHeight: 1437,
@@ -56,14 +60,17 @@ export function PageColorProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.setItem('MUSHAF_HEIGHT', String(v)).catch(() => {});
   }, []);
 
+  const palette = useMemo(() => getMushafPalette(pageMode), [pageMode]);
+
   const value = useMemo(() => ({
     pageMode,
+    palette,
     setPageMode,
     mushafWidth,
     mushafHeight,
     saveMushafWidth,
     saveMushafHeight,
-  }), [pageMode, setPageMode, mushafWidth, mushafHeight, saveMushafWidth, saveMushafHeight]);
+  }), [pageMode, palette, setPageMode, mushafWidth, mushafHeight, saveMushafWidth, saveMushafHeight]);
 
   return <PageColorContext.Provider value={value}>{children}</PageColorContext.Provider>;
 }

@@ -93,3 +93,26 @@ export const migratePageStyle = (value: string | null): PageColorMode => {
       return DEFAULT_PAGE_STYLE; // white / paper القديمين → ورقي
   }
 };
+
+function hexToRgb(hex: string): [number, number, number] | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * لون ورق الصفحة الناتج فعلاً بعد طبقة التلوين — نفس حساب PageTint:
+ *   الناتج = أبيض × (1 − opacity) + overlayColor × opacity
+ * يُستخدم لخلفية الشاشة والشريط المتبقي حول الصفحة، فيكون الشريط بنفس لون الورق
+ * تماماً ولا يظهر أي خط فاصل، ويتبع تلقائياً أي تغيير في التلوين أو الشفافية.
+ */
+export function getPagePaperColor(id: PageColorMode): string {
+  const style = getPageStyle(id);
+  if (style.useNightImages || !style.overlayColor) return style.screenBg;
+  const rgb = hexToRgb(style.overlayColor);
+  if (!rgb) return style.screenBg;
+  const a = style.overlayOpacity ?? 0;
+  const mixed = rgb.map(c => Math.round(255 * (1 - a) + c * a));
+  return `#${mixed.map(c => c.toString(16).padStart(2, '0').toUpperCase()).join('')}`;
+}

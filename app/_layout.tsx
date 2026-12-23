@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -11,6 +12,7 @@ import { PageColorProvider } from '@/contexts/PageColorContext';
 import { PrayerProvider } from '@/contexts/PrayerContext';
 import { SebhaProvider } from '@/contexts/SebhaContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { notifyUserActivity } from '@/hooks/useScreenAwake';
 import { DoaaSplash } from './splash-doaa';
 
 // نُبقي شاشة البداية الأصلية ظاهرة حتى يجهز التطبيق (بدلاً من إخفائها فوراً ثم ظهور شاشة فارغة)
@@ -31,16 +33,18 @@ function RootLayoutNav() {
   );
 }
 
-// ترتيب المزوّدين: كل مزوّد لا يعتمد على غيره، فنجمعها في سلسلة واحدة مقروءة
+// ترتيب المزوّدين: كل مزوّد لا يعتمد على غيره، فنجمعها في سلسلة واحدة مقروءة.
+// استثناء واحد: AzkarProvider يقرأ أوقات الصلاة من PrayerProvider (تذكير أذكار المساء
+// بعد العصر)، فيجب أن يكون PrayerProvider فوقه في السلسلة.
 const PROVIDERS = [
   PageColorProvider,
   HifzProvider,
   ThemeProvider,
   BookmarkProvider,
   AudioProvider,
+  PrayerProvider,
   AzkarProvider,
   SebhaProvider,
-  PrayerProvider,
 ];
 
 export default function RootLayout() {
@@ -52,7 +56,14 @@ export default function RootLayout() {
 
   const content = (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      {showSplash ? <DoaaSplash onComplete={() => setShowSplash(false)} /> : <RootLayoutNav />}
+      {/* التقاط أي لمسة/سكرول في التطبيق كله (دون اعتراضها) لتصفير عدّاد إبقاء الشاشة صاحية */}
+      <View
+        style={{ flex: 1 }}
+        onStartShouldSetResponderCapture={() => { notifyUserActivity(); return false; }}
+        onMoveShouldSetResponderCapture={() => { notifyUserActivity(); return false; }}
+      >
+        {showSplash ? <DoaaSplash onComplete={() => setShowSplash(false)} /> : <RootLayoutNav />}
+      </View>
     </GestureHandlerRootView>
   );
 

@@ -68,3 +68,51 @@ export async function cancelScheduledByPrefix(prefix: string): Promise<void> {
     console.log('cancelScheduledByPrefix error:', e);
   }
 }
+
+export type ScheduledNotificationContent = {
+  title: string;
+  body: string;
+  sound?: boolean;
+};
+
+/**
+ * يجدول إشعاراً واحداً في تاريخ محدد.
+ * الجدولة على مستوى النظام، فيصل الإشعار حتى لو كان التطبيق مغلقاً.
+ * يستبدل أي إشعار سابق بنفس المعرّف، ويعيد false إذا تعذّرت الجدولة
+ * (المكتبة غير متاحة، أو التاريخ في الماضي).
+ */
+export async function scheduleNotificationAt(
+  identifier: string,
+  date: Date,
+  content: ScheduledNotificationContent,
+): Promise<boolean> {
+  const N = await getNotifications();
+  if (!N) return false;
+  if (date.getTime() <= Date.now()) return false;
+  try {
+    await N.scheduleNotificationAsync({
+      identifier,
+      content: { sound: true, ...content },
+      trigger: { type: N.SchedulableTriggerInputTypes.DATE, date },
+    });
+    return true;
+  } catch (e) {
+    console.log('scheduleNotificationAt error:', e);
+    return false;
+  }
+}
+
+export type NotificationPermissionState = 'granted' | 'denied' | 'undetermined' | 'unsupported';
+
+/** حالة إذن الإشعارات دون إظهار نافذة طلب الإذن. */
+export async function getNotificationPermissionState(): Promise<NotificationPermissionState> {
+  const N = await getNotifications();
+  if (!N) return 'unsupported';
+  try {
+    const p = await N.getPermissionsAsync();
+    if (p.status === 'granted') return 'granted';
+    return p.status === 'undetermined' ? 'undetermined' : 'denied';
+  } catch {
+    return 'denied';
+  }
+}

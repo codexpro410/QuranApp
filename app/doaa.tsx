@@ -1,201 +1,165 @@
-import React from 'react';
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
+import { Check, Copy } from 'lucide-react-native';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
+  FlatList,
+  Platform,
   StyleSheet,
+  Text,
   TouchableOpacity,
-  ScrollView,
+  View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { X } from 'lucide-react-native';
+import ScreenHeader from '@/components/ScreenHeader';
 import SystemBars from '@/components/SystemBars';
 import { useTheme } from '@/contexts/ThemeContext';
+import { DUA_SECTIONS, type Dua, type DuaSection } from '@/data/duas';
 
+// خط عربي واضح يدعم التشكيل الكامل: Noto Naskh على أندرويد (serif) وGeeza Pro على iOS
+const ARABIC_FONT = Platform.select({ android: 'serif', ios: 'Geeza Pro', default: undefined });
 
+type Row =
+  | { type: 'group'; key: string; title: string }
+  | { type: 'dua'; key: string; dua: Dua };
 
-const DOAA_TEXT = `اللَّهُمَّ إِنِّي أَسْأَلُكَ مِنَ الْخَيْرِ كُلِّهِ عَاجِلِهِ وَآجِلِهِ مَا عَلِمْتُ مِنْهُ وَمَا لَمْ أَعْلَمْ، وَأَعُوذُ بِكَ مِنَ الشَّرِّ كُلِّهِ عَاجِلِهِ وَآجِلِهِ مَا عَلِمْتُ مِنْهُ وَمَا لَمْ أَعْلَمْ.
+function buildRows(section: DuaSection): Row[] {
+  const rows: Row[] = [];
+  for (const group of section.groups) {
+    if (group.title) rows.push({ type: 'group', key: `g-${group.id}`, title: group.title });
+    for (const dua of group.items) rows.push({ type: 'dua', key: dua.id, dua });
+  }
+  return rows;
+}
 
-اللَّهُمَّ إِنِّي أَسْأَلُكَ مِنْ خَيْرِ مَا سَأَلَكَ عَبْدُكَ وَنَبِيُّكَ، وَأَعُوذُ بِكَ مِنْ شَرِّ مَا عَاذَ بِهِ عَبْدُكَ وَنَبِيُّكَ.
+const DuaCard = memo(function DuaCard({
+  dua, copied, onCopy, colors,
+}: {
+  dua: Dua; copied: boolean; onCopy: (dua: Dua) => void; colors: any;
+}) {
+  return (
+    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <Text style={[styles.duaText, { color: colors.text, fontFamily: ARABIC_FONT }]}>
+        {dua.quran ? `﴿ ${dua.text} ﴾` : dua.text}
+      </Text>
 
-اللَّهُمَّ إِنِّي أَسْأَلُكَ الْجَنَّةَ وَمَا قَرَّبَ إِلَيْهَا مِنْ قَوْلٍ أَوْ عَمَلٍ، وَأَعُوذُ بِكَ مِنَ النَّارِ وَمَا قَرَّبَ إِلَيْهَا مِنْ قَوْلٍ أَوْ عَمَلٍ، وَأَسْأَلُكَ أَنْ تَجْعَلَ كُلَّ قَضَاءٍ قَضَيْتَهُ لِي خَيْرًا.
+      {dua.note ? (
+        <Text style={[styles.note, { color: colors.textSecondary }]}>{dua.note}</Text>
+      ) : null}
 
-رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ.
-
-اللَّهُمَّ أَصْلِحْ لِي دِينِي الَّذِي هُوَ عِصْمَةُ أَمْرِي، وَأَصْلِحْ لِي دُنْيَايَ الَّتِي فِيهَا مَعَاشِي، وَأَصْلِحْ لِي آخِرَتِي الَّتِي فِيهَا مَعَادِي، وَاجْعَلِ الْحَيَاةَ زِيَادَةً لِي فِي كُلِّ خَيْرٍ، وَاجْعَلِ الْمَوْتَ رَاحَةً لِي مِنْ كُلِّ شَرٍّ.
-
-اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنَ الْهَمِّ وَالْحَزَنِ، وَأَعُوذُ بِكَ مِنَ الْعَجْزِ وَالْكَسَلِ، وَأَعُوذُ بِكَ مِنَ الْجُبْنِ وَالْبُخْلِ، وَأَعُوذُ بِكَ مِنْ غَلَبَةِ الدَّيْنِ وَقَهْرِ الرِّجَالِ.
-
-اللَّهُمَّ اكْفِنِي بِحَلَالِكَ عَنْ حَرَامِكَ، وَأَغْنِنِي بِفَضْلِكَ عَمَّنْ سِوَاكَ.
-
-اللَّهُمَّ إِنِّي أَسْأَلُكَ الْهُدَى وَالتُّقَى وَالْعَفَافَ وَالْغِنَى.
-
-رَبِّ اغْفِرْ لِي وَلِوَالِدَيَّ وَلِلْمُؤْمِنِينَ يَوْمَ يَقُومُ الْحِسَابُ.
-
-رَبَّنَا هَبْ لَنَا مِنْ أَزْوَاجِنَا وَذُرِّيَّاتِنَا قُرَّةَ أَعْيُنٍ وَاجْعَلْنَا لِلْمُتَّقِينَ إِمَامًا.
-
-اللَّهُمَّ اغْفِرْ لِي ذَنْبِي كُلَّهُ، دِقَّهُ وَجِلَّهُ، وَأَوَّلَهُ وَآخِرَهُ، وَعَلَانِيَتَهُ وَسِرَّهُ.
-
-اللَّهُمَّ إِنِّي أَسْأَلُكَ عِلْمًا نَافِعًا، وَرِزْقًا طَيِّبًا، وَعَمَلًا مُتَقَبَّلًا.
-
-اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنْ زَوَالِ نِعْمَتِكَ، وَتَحَوُّلِ عَافِيَتِكَ، وَفُجَاءَةِ نِقْمَتِكَ، وَجَمِيعِ سَخَطِكَ.
-
-يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغِيثُ، أَصْلِحْ لِي شَأْنِي كُلَّهُ، وَلَا تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ.
-
-اللَّهُمَّ إِنِّي أَسْأَلُكَ الثَّبَاتَ فِي الْأَمْرِ، وَالْعَزِيمَةَ عَلَى الرُّشْدِ، وَأَسْأَلُكَ شُكْرَ نِعْمَتِكَ، وَحُسْنَ عِبَادَتِكَ، وَأَسْأَلُكَ قَلْبًا سَلِيمًا، وَلِسَانًا صَادِقًا.
-
-اللَّهُمَّ اجْعَلْ خَيْرَ عُمُرِي آخِرَهُ، وَخَيْرَ عَمَلِي خَوَاتِمَهُ، وَخَيْرَ أَيَّامِي يَوْمَ أَلْقَاكَ فِيهِ.`;
+      <View style={[styles.cardFooter, { borderTopColor: colors.border }]}>
+        <Text style={[styles.source, { color: colors.gold }]}>{dua.source}</Text>
+        <TouchableOpacity
+          style={[styles.copyBtn, { backgroundColor: colors.surfaceLight }]}
+          onPress={() => onCopy(dua)}
+          activeOpacity={0.7}
+          accessibilityLabel="انسخ"
+        >
+          {copied ? <Check size={16} color={colors.success} /> : <Copy size={16} color={colors.gold} />}
+          <Text style={[styles.copyText, { color: copied ? colors.success : colors.text }]}>
+            {copied ? 'تم النسخ' : 'انسخ'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+});
 
 export default function DoaaScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { mode, colors } = useTheme();
+  const [sectionId, setSectionId] = useState<DuaSection['id']>('jawami');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listRef = useRef<FlatList<Row>>(null);
+
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
+
+  const section = DUA_SECTIONS.find(s => s.id === sectionId) ?? DUA_SECTIONS[0];
+  const rows = useMemo(() => buildRows(section), [section]);
+
+  const handleCopy = useCallback(async (dua: Dua) => {
+    const body = dua.quran ? `﴿ ${dua.text} ﴾` : dua.text;
+    try {
+      await Clipboard.setStringAsync(`${body}\n\n— ${dua.source}`);
+      Haptics.selectionAsync().catch(() => {});
+      setCopiedId(dua.id);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopiedId(null), 1500);
+    } catch (e) {
+      console.log('copy failed', e);
+    }
+  }, []);
+
+  const renderItem = useCallback(({ item }: { item: Row }) => {
+    if (item.type === 'group') {
+      return <Text style={[styles.groupTitle, { color: colors.gold }]}>{item.title}</Text>;
+    }
+    return <DuaCard dua={item.dua} copied={copiedId === item.dua.id} onCopy={handleCopy} colors={colors} />;
+  }, [colors, copiedId, handleCopy]);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { paddingTop: insets.top, backgroundColor: colors.background }]}>
       <SystemBars light={mode === 'dark'} />
-      
-      <View style={[styles.borderContainer, { paddingTop: insets.top }]}>
-        <View style={[styles.header]}>
-          <TouchableOpacity 
-            style={[styles.closeButton, { backgroundColor: colors.surface }]} 
-            onPress={() => router.back()}
-          >
-            <X size={22} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.gold }]}>الدعاء</Text>
-          <View style={styles.placeholder} />
-        </View>
+      <ScreenHeader title="الدعاء" />
 
-        <View style={[styles.borderFrame, { borderColor: colors.gold }]}>
-          <View style={[styles.cornerTL, { borderColor: colors.gold }]} />
-          <View style={[styles.cornerTR, { borderColor: colors.gold }]} />
-          <View style={[styles.cornerBL, { borderColor: colors.gold }]} />
-          <View style={[styles.cornerBR, { borderColor: colors.gold }]} />
-          
-          <View style={[styles.innerBorder, { borderColor: colors.goldDark }]}>
-            <ScrollView 
-              style={styles.scrollView}
-              contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
+      {/* التبويبات: جوامع الكلم · الأدعية الجامعة · أدعية مأثورة */}
+      <View style={styles.tabs}>
+        {DUA_SECTIONS.map(s => {
+          const active = s.id === sectionId;
+          return (
+            <TouchableOpacity
+              key={s.id}
+              style={[styles.tab, {
+                backgroundColor: active ? colors.gold : colors.surface,
+                borderColor: active ? colors.gold : colors.border,
+              }]}
+              onPress={() => {
+                setSectionId(s.id);
+                listRef.current?.scrollToOffset({ offset: 0, animated: false });
+              }}
+              activeOpacity={0.8}
             >
-              <Text style={[styles.bismillah, { color: colors.gold }]}>
-                بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+              <Text style={[styles.tabText, { color: active ? '#fff' : colors.text }]} numberOfLines={1}>
+                {s.title}
               </Text>
-              <Text style={[styles.doaaText, { color: colors.text }]}>
-                {DOAA_TEXT}
-              </Text>
-              <Text style={[styles.amen, { color: colors.gold }]}>
-                آمين يا رب العالمين
-              </Text>
-            </ScrollView>
-          </View>
-        </View>
+            </TouchableOpacity>
+          );
+        })}
       </View>
+      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{section.subtitle}</Text>
+
+      <FlatList
+        ref={listRef}
+        data={rows}
+        keyExtractor={r => r.key}
+        renderItem={renderItem}
+        extraData={copiedId}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 24 }]}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={6}
+        windowSize={7}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1 },
+  tabs: { flexDirection: 'row-reverse', gap: 8, paddingHorizontal: 16, paddingTop: 12 },
+  tab: { flex: 1, paddingVertical: 10, paddingHorizontal: 6, borderRadius: 14, borderWidth: 1, alignItems: 'center' },
+  tabText: { fontSize: 13, fontWeight: '700' },
+  subtitle: { fontSize: 12, textAlign: 'center', marginTop: 8 },
+  list: { padding: 16, gap: 12 },
+  groupTitle: { fontSize: 17, fontWeight: '700', textAlign: 'right', writingDirection: 'rtl', marginTop: 10 },
+  card: { borderRadius: 16, borderWidth: 1, padding: 16 },
+  duaText: { fontSize: 22, lineHeight: 42, textAlign: 'right', writingDirection: 'rtl' },
+  note: { fontSize: 13, lineHeight: 22, textAlign: 'right', writingDirection: 'rtl', marginTop: 10 },
+  cardFooter: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginTop: 14, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 10,
   },
-  borderContainer: {
-    flex: 1,
-    padding: 16,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  closeButton: {
-    padding: 8,
-    borderRadius: 20,
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-  },
-  placeholder: {
-    width: 38,
-  },
-  borderFrame: {
-    flex: 1,
-    borderWidth: 3,
-    borderRadius: 20,
-    padding: 8,
-    position: 'relative',
-  },
-  cornerTL: {
-    position: 'absolute',
-    top: -3,
-    left: -3,
-    width: 30,
-    height: 30,
-    borderTopWidth: 6,
-    borderLeftWidth: 6,
-    borderTopLeftRadius: 20,
-  },
-  cornerTR: {
-    position: 'absolute',
-    top: -3,
-    right: -3,
-    width: 30,
-    height: 30,
-    borderTopWidth: 6,
-    borderRightWidth: 6,
-    borderTopRightRadius: 20,
-  },
-  cornerBL: {
-    position: 'absolute',
-    bottom: -3,
-    left: -3,
-    width: 30,
-    height: 30,
-    borderBottomWidth: 6,
-    borderLeftWidth: 6,
-    borderBottomLeftRadius: 20,
-  },
-  cornerBR: {
-    position: 'absolute',
-    bottom: -3,
-    right: -3,
-    width: 30,
-    height: 30,
-    borderBottomWidth: 6,
-    borderRightWidth: 6,
-    borderBottomRightRadius: 20,
-  },
-  innerBorder: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    padding: 20,
-  },
-  bismillah: {
-    fontSize: 24,
-    fontWeight: '700',
-    textAlign: 'center',
-    marginBottom: 24,
-  },
-  doaaText: {
-    fontSize: 20,
-    lineHeight: 40,
-    textAlign: 'center',
-  },
-  amen: {
-    fontSize: 22,
-    fontWeight: '700',
-    textAlign: 'center',
-    marginTop: 24,
-    marginBottom: 40,
-  },
+  source: { flex: 1, fontSize: 12, lineHeight: 20, textAlign: 'right', writingDirection: 'rtl' },
+  copyBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
+  copyText: { fontSize: 13, fontWeight: '600' },
 });

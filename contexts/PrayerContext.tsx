@@ -57,6 +57,8 @@ interface PrayerContextType {
   prayers: PrayerTime[];
   nextPrayer: PrayerTime | null;
   settings: PrayerSettings;
+  /** أوقات الصلوات ليوم معيّن بنفس إعدادات المستخدم (للجدولة المستقبلية مثل أذكار المساء) */
+  getTimesForDate: (date: Date) => PrayerTime[];
   updateSettings: (s: Partial<PrayerSettings>) => Promise<void>;
   setManualOverride: (prayer: PrayerName, hour: number, minute: number) => Promise<void>;
   clearManualOverride: (prayer: PrayerName) => Promise<void>;
@@ -174,13 +176,21 @@ export function formatTime(d: Date): string {
   return `${h}:${m.toString().padStart(2, '0')} ${ampm}`;
 }
 
+// ── أذكار المساء: ١٥ دقيقة بعد أذان العصر (نفس الرقم يُستخدم في الجدولة والعرض) ──
+export const MASAA_AFTER_ASR_MINUTES = 15;
+
+/** وقت تذكير أذكار المساء المحسوب من وقت العصر — ليس وقتاً ثابتاً. */
+export function getAzkarMasaaTime(asr: Date): Date {
+  return new Date(asr.getTime() + MASAA_AFTER_ASR_MINUTES * 60 * 1000);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 const PrayerContext = createContext<PrayerContextType | null>(null);
 
 const PRAYER_ORDER: PrayerName[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 const PRAYER_NOTIF_PREFIX = 'prayer_';
-const SCHEDULE_DAYS = 5; // iOS يسمح بـ 64 إشعاراً معلقاً كحد أقصى (5 أيام × 5 صلوات × 2 = 50)
+export const NOTIFICATION_SCHEDULE_DAYS = 5; // iOS يسمح بـ 64 إشعاراً معلقاً كحد أقصى (5 أيام × 5 صلوات × 2 = 50)
 
 function buildDayList(date: Date, s: PrayerSettings): PrayerTime[] {
   const method = CALCULATION_METHODS.find(m => m.id === s.method) ?? CALCULATION_METHODS[0];
@@ -265,7 +275,7 @@ export function PrayerProvider({ children }: { children: React.ReactNode }) {
     if (!(await ensureNotificationPermission())) return;
 
     const now = new Date();
-    for (let d = 0; d < SCHEDULE_DAYS; d++) {
+    for (let d = 0; d < NOTIFICATION_SCHEDULE_DAYS; d++) {
       const date = new Date(now);
       date.setDate(date.getDate() + d);
       const key = dayKey(date);
@@ -338,10 +348,16 @@ export function PrayerProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(() => { computePrayers(settingsRef.current); }, [computePrayers]);
 
+  // أوقات أي يوم قادم بنفس الإعدادات الحالية (الموقع/الطريقة/التعديلات اليدوية)
+  const getTimesForDate = useCallback(
+    (date: Date) => buildDayList(date, settingsRef.current),
+    [],
+  );
+
   const value = useMemo(() => ({
-    prayers, nextPrayer, settings,
+    prayers, nextPrayer, settings, getTimesForDate,
     updateSettings, setManualOverride, clearManualOverride, refresh,
-  }), [prayers, nextPrayer, settings, updateSettings, setManualOverride, clearManualOverride, refresh]);
+  }), [prayers, nextPrayer, settings, getTimesForDate, updateSettings, setManualOverride, clearManualOverride, refresh]);
 
   return <PrayerContext.Provider value={value}>{children}</PrayerContext.Provider>;
 }

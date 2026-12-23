@@ -6,7 +6,6 @@ import { Check, Search, User, X } from 'lucide-react-native';
 import React, { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
-    InteractionManager,
     SectionList,
     StyleSheet,
     Text,
@@ -33,8 +32,9 @@ export default function SheikhSelectScreen() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const task = InteractionManager.runAfterInteractions(() => setReady(true));
-    return () => task.cancel();
+    // InteractionManager اتشال من react-native في 0.88؛ نستعمل مهلة قصيرة تكفي لانتهاء حركة فتح الشاشة
+    const t = setTimeout(() => setReady(true), 250);
+    return () => clearTimeout(t);
   }, []);
 
   // بحث مؤجَّل قليلاً: المؤشر بجوار خانة البحث يظهر حتى تُحدَّث النتائج

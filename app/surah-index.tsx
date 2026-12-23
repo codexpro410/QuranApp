@@ -2,7 +2,7 @@ import MiniAudioPlayer from '@/components/MiniAudioPlayer';
 import { useAudio } from '@/contexts/AudioContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useBookmarks } from '@/contexts/BookmarkContext';
-import { normalizeArabic, quranData, Surah } from '@/data/quranData';
+import { getSurahByPage, normalizeArabic, quranData, Surah } from '@/data/quranData';
 import { Sheikh } from '@/data/sheikhData';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -42,8 +42,16 @@ export default function SurahIndexScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { jumpToPage } = useBookmarks();
+  const { jumpToPage, currentPage } = useBookmarks();
   const flatListRef = useRef<FlatList>(null);
+
+  // السورة التي يقرأها المستخدم الآن (تُلتقط لحظة فتح الفهرس): يفتح الفهرس عليها ويحدّدها بإطار خفيف
+  const readingSurah = useRef<number | null>(
+    currentPage >= 1 ? getSurahByPage(currentPage)?.number ?? null : null
+  ).current;
+  const startIndex = useRef(
+    Math.max(0, quranData.findIndex(s => s.number === readingSurah) - 2) // نُبقي سورتين فوقها لتظهر في السياق
+  ).current;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSheikh, setActiveSheikh] = useState<Sheikh | null>(null);
@@ -203,13 +211,15 @@ export default function SurahIndexScreen() {
     const downloading = !!isDownloading[downloadKey];
     const dlProgress = downloadProgress[downloadKey] ?? 0;
     const isActive = currentSurah === item.number && currentSheikhId === activeSheikh?.id;
+    const isReading = item.number === readingSurah;
     const isThisPlaying = isActive && isPlaying;
     const isThisLoading = isActive && isAudioLoading;
 
     return (
       <TouchableOpacity
         style={[styles.surahItem, { backgroundColor: colors.surface },
-          isActive && { borderWidth: 1, borderColor: colors.gold + '60' }
+          isReading && { borderWidth: 1, borderColor: colors.gold + '33' }, // ~20%
+          isActive && { borderWidth: 1, borderColor: colors.gold + '60' },
         ]}
         onPress={() => handleSurahPress(item)}
         activeOpacity={0.8}
@@ -374,6 +384,10 @@ export default function SurahIndexScreen() {
         maxToRenderPerBatch={10}
         windowSize={8}
         getItemLayout={getItemLayout}
+        initialScrollIndex={startIndex > 0 ? startIndex : undefined}
+        onScrollToIndexFailed={info => {
+          flatListRef.current?.scrollToOffset({ offset: (ITEM_HEIGHT + 8) * info.index, animated: false });
+        }}
         extraData={extraData}
         keyboardShouldPersistTaps="handled"
         removeClippedSubviews

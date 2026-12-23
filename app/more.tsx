@@ -19,6 +19,7 @@ import {
   Heart
 } from 'lucide-react-native';
 import SystemBars from '@/components/SystemBars';
+import ScreenHeader from '@/components/ScreenHeader';
 import { useTheme } from '@/contexts/ThemeContext';
 
 interface MenuItemProps {
@@ -58,9 +59,7 @@ export default function MoreScreen() {
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <SystemBars light={mode === 'dark'} />
       
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <Text style={[styles.headerTitle, { color: colors.gold }]}>المزيد</Text>
-      </View>
+      <ScreenHeader title="المزيد" />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>أدوات</Text>
@@ -130,15 +129,6 @@ export default function MoreScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  header: {
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-  },
-  headerTitle: {
-    fontSize: 28,
-    fontWeight: '700',
   },
   content: {
     padding: 16,

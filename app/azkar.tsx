@@ -1,4 +1,5 @@
 import { useAzkar } from '@/contexts/AzkarContext';
+import { formatTime as formatClockTime } from '@/contexts/PrayerContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { azkarCategories } from '@/data/azkarData';
 import { useRouter } from 'expo-router';
@@ -26,15 +27,15 @@ export default function AzkarScreen() {
     notificationSettings,
     updateNotificationSettings,
     initializeNotifications,
+    masaaTimeToday,
     isLoading: azkarLoading,
   } = useAzkar();
 
   const { mode, colors } = useTheme();
 
-  // local state for time input
+  // local state for time input (أذكار الصباح فقط؛ المساء يُحسب من وقت العصر)
   const [localTime, setLocalTime] = useState({
     sabah: { hour: notificationSettings.sabahTime.hour, minute: notificationSettings.sabahTime.minute },
-    masaa: { hour: notificationSettings.masaaTime.hour, minute: notificationSettings.masaaTime.minute },
   });
 
   // مزامنة حقول الوقت مع القيم المحفوظة بعد اكتمال التحميل
@@ -42,7 +43,6 @@ export default function AzkarScreen() {
     if (azkarLoading) return;
     setLocalTime({
       sabah: { ...notificationSettings.sabahTime },
-      masaa: { ...notificationSettings.masaaTime },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [azkarLoading]);
@@ -199,21 +199,12 @@ export default function AzkarScreen() {
                   <Sunset size={20} color={colors.goldDark} />
                   <View style={styles.notificationText}>
                     <Text style={[styles.notificationTitle, { color: colors.text }]}>تذكير أذكار المساء</Text>
-                    <View style={{ flexDirection: 'row', gap: 4 }}>
-                      <TextInput
-                        value={localTime.masaa.hour.toString()}
-                        keyboardType='numeric'
-                        style={[styles.timeInput, { color: colors.text, borderColor: colors.border }]}
-                        onChangeText={val => handleTimeChange('masaa', val, localTime.masaa.minute.toString())}
-                      />
-                      <Text>:</Text>
-                      <TextInput
-                        value={localTime.masaa.minute.toString()}
-                        keyboardType='numeric'
-                        style={[styles.timeInput, { color: colors.text, borderColor: colors.border }]}
-                        onChangeText={val => handleTimeChange('masaa', localTime.masaa.hour.toString(), val)}
-                      />
-                    </View>
+                    {/* الوقت محسوب تلقائياً: ١٥ دقيقة بعد أذان العصر (من مواقيت الصلاة) */}
+                    <Text style={[styles.notificationTime, { color: colors.textSecondary }]}>
+                      {masaaTimeToday
+                        ? `بعد العصر بـ15 دقيقة • ${formatClockTime(masaaTimeToday)}`
+                        : 'بعد العصر بـ15 دقيقة'}
+                    </Text>
                   </View>
                 </View>
                 <Switch

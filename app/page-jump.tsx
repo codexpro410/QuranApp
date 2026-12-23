@@ -7,12 +7,13 @@ import {
   TextInput,
   Platform,
   KeyboardAvoidingView,
+  ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { X, Hash, ArrowLeft } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { TOTAL_PAGES, getSurahByPage, getJuzByPage } from '@/data/quranData';
+import { TOTAL_PAGES, getSurahByPage, getJuzByPage, juzPages } from '@/data/quranData';
 import { useBookmarks } from '@/contexts/BookmarkContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import SystemBars from '@/components/SystemBars';
@@ -22,7 +23,9 @@ export default function PageJumpScreen() {
   const insets = useSafeAreaInsets();
   const [pageInput, setPageInput] = useState('');
   const { colors, mode } = useTheme();
-  const { jumpToPage } = useBookmarks();
+  const { jumpToPage, currentPage } = useBookmarks();
+  const [tab, setTab] = useState<'page' | 'juz'>('page');
+  const currentJuz = getJuzByPage(currentPage);
 
   const pageNumber = parseInt(pageInput, 10);
   const isValidPage = !isNaN(pageNumber) && pageNumber >= 1 && pageNumber <= TOTAL_PAGES;
@@ -36,6 +39,13 @@ export default function PageJumpScreen() {
     if (router.canGoBack()) router.back();
     else router.replace('/');
   }, [isValidPage, pageNumber, jumpToPage, router]);
+
+  const handleGoToJuz = useCallback((startPage: number) => {
+    Haptics.selectionAsync().catch(() => {});
+    jumpToPage(startPage);
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [jumpToPage, router]);
 
   const quickPages = [1, 50, 100, 200, 300, 400, 500, 604];
 
@@ -57,11 +67,50 @@ export default function PageJumpScreen() {
           </TouchableOpacity>
           <View style={styles.headerTitle}>
             <Hash size={20} color={colors.gold} />
-            <Text style={[styles.headerText, { color: colors.text }]}>انتقل إلى صفحة</Text>
+            <Text style={[styles.headerText, { color: colors.text }]}>{tab === 'page' ? 'انتقل إلى صفحة' : 'انتقل إلى جزء'}</Text>
           </View>
           <View style={styles.placeholder} />
         </View>
 
+        <View style={[styles.tabs, { backgroundColor: colors.surface }]}>
+          {([['page', 'صفحة'], ['juz', 'جزء']] as const).map(([id, label]) => {
+            const active = tab === id;
+            return (
+              <TouchableOpacity
+                key={id}
+                style={[styles.tabBtn, active && { backgroundColor: colors.gold }]}
+                onPress={() => setTab(id)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.tabText, { color: active ? colors.background : colors.text }]}>{label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {tab === 'juz' ? (
+          <ScrollView contentContainerStyle={styles.juzContent} showsVerticalScrollIndicator={false}>
+            <View style={styles.juzGrid}>
+              {juzPages.map(({ juz, startPage }) => {
+                const active = juz === currentJuz;
+                return (
+                  <TouchableOpacity
+                    key={juz}
+                    style={[styles.juzCell, {
+                      backgroundColor: colors.surface,
+                      borderColor: active ? colors.gold : colors.border,
+                    }]}
+                    onPress={() => handleGoToJuz(startPage)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.juzNumber, { color: active ? colors.gold : colors.text }]}>{juz}</Text>
+                    <Text style={[styles.juzPage, { color: colors.textSecondary }]}>ص {startPage}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </ScrollView>
+        ) : (
         <View style={styles.content}>
           <View style={[styles.inputContainer, { backgroundColor: colors.surface }]}>
             <TextInput
@@ -115,6 +164,7 @@ export default function PageJumpScreen() {
             </View>
           </View>
         </View>
+        )}
       </KeyboardAvoidingView>
     </>
   );
@@ -122,6 +172,14 @@ export default function PageJumpScreen() {
 
 
 const styles = StyleSheet.create({
+  tabs: { flexDirection: 'row', margin: 16, marginBottom: 0, padding: 4, borderRadius: 14, gap: 4 },
+  tabBtn: { flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
+  tabText: { fontSize: 15, fontWeight: '700' },
+  juzContent: { padding: 16, paddingBottom: 40 },
+  juzGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center' },
+  juzCell: { width: '30%', minWidth: 90, flexGrow: 1, paddingVertical: 14, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', gap: 2 },
+  juzNumber: { fontSize: 24, fontWeight: '700' },
+  juzPage: { fontSize: 12 },
   container: {
     flex: 1,
   },

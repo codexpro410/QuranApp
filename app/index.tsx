@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
 import { BookOpen, Bookmark, List, MoreVertical } from 'lucide-react-native';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
+  Keyboard,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -13,12 +15,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import BookmarkSheet from '@/components/BookmarkSheet';
 import MushafMenu from '@/components/MushafMenu';
-import MushafPage from '@/components/MushafPage';
+import MushafPage, { type PageFrame } from '@/components/MushafPage';
 import SystemBars from '@/components/SystemBars';
 import { BookmarkType, getBookmarkColor, getBookmarkLabel, useBookmarks } from '@/contexts/BookmarkContext';
-import { getPageStyle } from '@/constants/pageStyles';
+import { getPagePaperColor } from '@/constants/pageStyles';
 import { usePageColor } from '@/contexts/PageColorContext';
-import { useTheme } from '@/contexts/ThemeContext';
+import { useScreenAwake } from '@/hooks/useScreenAwake';
 import {
   TOTAL_PAGES,
   getHizbByPage,
@@ -37,37 +39,79 @@ const SPEED_OPTIONS = [
   { label: 'سريع جداً', value: 3.0 },
 ];
 
+// ترتيب أزرار الشريط السفلي (من اليمين لليسار على الشاشة): العلامات المرجعية ← الفهرس ← التفسير.
+// لتغيير الترتيب عدّل هذه المصفوفة فقط. (تُعرض بـ row-reverse لأن التطبيق LTR والنص عربي)
+const BOTTOM_ACTIONS = [
+  { key: 'bookmarks', label: 'العلامات', Icon: Bookmark },
+  { key: 'index', label: 'الفهرس', Icon: List },
+  { key: 'tafsir', label: 'التفسير', Icon: BookOpen },
+] as const;
+
 const PAGES = Array.from({ length: TOTAL_PAGES }, (_, i) => i + 1);
 const keyExtractor = (item: number) => String(item);
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 50 };
+
+/** ارتفاع لوحة المفاتيح (iOS لا يغيّر أبعاد النافذة عند ظهورها، فنحتاج قياسها). */
+function useKeyboardHeight(): number {
+  const [height, setHeight] = useState(0);
+
+  useEffect(() => {
+    const onShow = (e: { endCoordinates?: { height?: number } }) =>
+      setHeight(e?.endCoordinates?.height ?? 0);
+    const onHide = () => setHeight(0);
+
+    // أسماء الحدث مكتوبة حرفياً حتى تُطابق تعريفات react-native
+    const showSub = Platform.OS === 'ios'
+      ? Keyboard.addListener('keyboardWillShow', onShow)
+      : Keyboard.addListener('keyboardDidShow', onShow);
+    const hideSub = Platform.OS === 'ios'
+      ? Keyboard.addListener('keyboardWillHide', onHide)
+      : Keyboard.addListener('keyboardDidHide', onHide);
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  return height;
+}
 
 export default function QuranScreen() {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { mode, colors } = useTheme();
-  const { pageMode, mushafWidth, mushafHeight } = usePageColor();
+  const keyboardHeight = useKeyboardHeight();
+  // ألوان الهيدر/الفوتر/رقم الصفحة من البالِت الواحد في constants/mushafColors.ts،
+  // وخلفية الشاشة تُحسب من تلوين صفحة المصحف نفسها (getPagePaperColor) فلا يظهر خط بين الصفحة والشريط المتبقي.
+  const { pageMode, mushafWidth, mushafHeight, palette } = usePageColor();
+  const pageBg = palette.pageBgOverride ?? getPagePaperColor(pageMode);
   const {
     currentPage, setCurrentPage, isLoaded, jumpRequest,
     addBookmark, removeBookmark, getBookmarkForPage,
   } = useBookmarks();
 
-  const pageStyle = getPageStyle(pageMode);
   const isLandscape = width > height;
   const listRef = useRef<FlatList<number>>(null);
 
-  // ── أبعاد الصفحة: نسبة العرض/الارتفاع تأتي من إعدادات «أبعاد صفحة المصحف» ──
+  // ── الصفحة ملء الشاشة بالكامل (تحت شريط الحالة وشريط التنقل الشفافين) كما في النسخة القديمة ──
+  // لا نخصم المناطق الآمنة: الهيدر والفوتر عائمان ويعوّضان الإزاحة بالـpadding الخاص بهما.
+  const frameWidth = width;
+  const frameHeight = Math.max(0, height - keyboardHeight);
+
+  const portraitFrame: PageFrame = useMemo(
+    () => ({ width: frameWidth, height: frameHeight, top: 0, left: 0 }),
+    [frameWidth, frameHeight],
+  );
+
+  // أفقي: 90% من العرض مع تمرير رأسي (النسبة من إعدادات «أبعاد صفحة المصحف»)
   const aspect = mushafHeight / mushafWidth;
-
-  // عمودي: تناسب الصفحة داخل الشاشة
-  const availableHeight = height - insets.top - insets.bottom;
-  const scale = Math.min(availableHeight / mushafHeight, width / mushafWidth);
-  const portraitW = mushafWidth * scale;
-  const portraitH = mushafHeight * scale;
-
-  // أفقي: 90% من العرض مع تمرير رأسي
   const landscapeW = width * 0.9;
   const landscapeH = landscapeW * aspect;
+  const landscapeFrame: PageFrame = useMemo(
+    () => ({ width, height: landscapeH, top: 0, left: 0 }),
+    [width, landscapeH],
+  );
 
   // ── واجهة المستخدم ──
   const [showUI, setShowUI] = useState(false);
@@ -132,6 +176,9 @@ export default function QuranScreen() {
   const [speedIndex, setSpeedIndex] = useState(2);
   const scrollYRef = useRef(0);
 
+  // إبقاء الشاشة صاحية ٢:٣٠ دقيقة من آخر لمسة (أثناء التمرير التلقائي تبقى صاحية)
+  useScreenAwake({ hold: autoScroll });
+
   useEffect(() => {
     if (!isLandscape) setAutoScroll(false);
   }, [isLandscape]);
@@ -164,25 +211,22 @@ export default function QuranScreen() {
       page={item}
       slotWidth={width}
       slotHeight={height}
-      imageWidth={portraitW}
-      imageHeight={portraitH}
-      top={insets.top}
+      frame={portraitFrame}
       pageMode={pageMode}
       onPress={toggleUI}
     />
-  ), [width, height, portraitW, portraitH, insets.top, pageMode, toggleUI]);
+  ), [width, height, portraitFrame, pageMode, toggleUI]);
 
   const renderLandscapePage = useCallback(({ item }: { item: number }) => (
     <MushafPage
       page={item}
       slotWidth={width}
       slotHeight={landscapeH}
-      imageWidth={landscapeW}
-      imageHeight={landscapeH}
+      frame={landscapeFrame}
       pageMode={pageMode}
       onPress={toggleUI}
     />
-  ), [width, landscapeW, landscapeH, pageMode, toggleUI]);
+  ), [width, landscapeH, landscapeFrame, pageMode, toggleUI]);
 
   const portraitLayout = useCallback((_: unknown, index: number) => ({
     length: width, offset: width * index, index,
@@ -192,23 +236,21 @@ export default function QuranScreen() {
     length: landscapeH, offset: landscapeH * index, index,
   }), [landscapeH]);
 
-  // الوضع الداكن للتطبيق أو النمط الليلي ← شريطا النظام أسودان بأيقونات بيضاء
-  const barsDark = mode === 'dark' || pageStyle.useNightImages;
-  const barsBg = barsDark ? '#000' : pageStyle.screenBg;
   const initialIndex = Math.min(Math.max(currentPage - 1, 0), TOTAL_PAGES - 1);
 
   // انتظار تحميل آخر صفحة محفوظة حتى تفتح القائمة على الصفحة الصحيحة مباشرة
   if (!isLoaded) {
-    return <View style={[styles.container, { backgroundColor: colors.background }]} />;
+    return <View style={[styles.container, { backgroundColor: pageBg }]} />;
   }
 
   // ════════ الوضع الأفقي ════════
   if (isLandscape) {
     return (
-      <View style={[styles.container, { backgroundColor: pageStyle.screenBg }]}>
-        <SystemBars light={pageStyle.useNightImages} hidden />
+      <View style={[styles.container, { backgroundColor: pageBg }]}>
+        <SystemBars light={palette.dark} hidden />
         <FlatList
           ref={listRef}
+          style={styles.list}
           data={PAGES}
           keyExtractor={keyExtractor}
           renderItem={renderLandscapePage}
@@ -231,25 +273,25 @@ export default function QuranScreen() {
 
         {showUI && (
           <View style={[styles.landscapeControls, {
-            backgroundColor: colors.surface,
-            borderTopColor: colors.border,
+            backgroundColor: palette.chromeBg,
+            borderTopColor: palette.chromeBorder,
             paddingBottom: insets.bottom + 8,
             paddingRight: insets.right + 12,
             paddingLeft: insets.left + 12,
           }]}>
             <View style={styles.speedRow}>
-              <Text style={[styles.speedLabel, { color: colors.textSecondary }]}>سرعة التمرير:</Text>
+              <Text style={[styles.speedLabel, { color: palette.textSecondary }]}>سرعة التمرير:</Text>
               <View style={styles.speedChips}>
                 {SPEED_OPTIONS.map((opt, idx) => (
                   <TouchableOpacity
                     key={opt.label}
                     style={[styles.speedChip, {
-                      backgroundColor: speedIndex === idx ? colors.gold : colors.surfaceLight,
-                      borderColor: speedIndex === idx ? colors.gold : colors.border,
+                      backgroundColor: speedIndex === idx ? palette.accent : palette.chromeButtonBg,
+                      borderColor: speedIndex === idx ? palette.accent : palette.chromeBorder,
                     }]}
                     onPress={() => setSpeedIndex(idx)}
                   >
-                    <Text style={[styles.speedChipText, { color: speedIndex === idx ? '#fff' : colors.text }]}>
+                    <Text style={[styles.speedChipText, { color: speedIndex === idx ? palette.accentText : palette.textPrimary }]}>
                       {opt.label}
                     </Text>
                   </TouchableOpacity>
@@ -258,10 +300,10 @@ export default function QuranScreen() {
             </View>
 
             <TouchableOpacity
-              style={[styles.autoScrollBtn, { backgroundColor: autoScroll ? colors.error : colors.gold }]}
+              style={[styles.autoScrollBtn, { backgroundColor: autoScroll ? palette.toastBg : palette.accent }]}
               onPress={() => setAutoScroll(v => !v)}
             >
-              <Text style={styles.autoScrollBtnText}>
+              <Text style={[styles.autoScrollBtnText, { color: palette.accentText }]}>
                 {autoScroll ? '⏹  إيقاف التمرير التلقائي' : '▶  تشغيل التمرير التلقائي'}
               </Text>
             </TouchableOpacity>
@@ -273,50 +315,14 @@ export default function QuranScreen() {
 
   // ════════ الوضع العمودي ════════
   return (
-    <View style={[styles.container, { backgroundColor: pageStyle.screenBg }]}>
-      <SystemBars light={barsDark} />
-      {/* شريطا النظام (أعلى/أسفل) بلون داكن ثابت في الوضع الداكن حتى لو الصفحة ورقية */}
-      <View pointerEvents="none" style={[styles.systemStrip, { top: 0, height: insets.top, backgroundColor: barsBg }]} />
-      <View pointerEvents="none" style={[styles.systemStrip, { bottom: 0, height: insets.bottom, backgroundColor: barsBg }]} />
-
-      <View
-        pointerEvents={showUI ? 'auto' : 'none'}
-        style={[styles.header, {
-          opacity: showUI ? 1 : 0,
-          paddingTop: insets.top + 8,
-          backgroundColor: colors.surface,
-          borderBottomColor: colors.border,
-        }]}
-      >
-        <TouchableOpacity style={styles.headerButton} onPress={() => setShowMenu(true)}>
-          <MoreVertical size={24} color={colors.text} />
-        </TouchableOpacity>
-
-        <TouchableOpacity onPress={() => router.push('/surah-index' as any)}>
-          <View style={styles.headerCenter}>
-            <Text style={[styles.headerTitle, { color: colors.gold }]}>
-              {surah?.name || 'القرآن الكريم'}
-            </Text>
-            <Text style={[styles.headerSubtitle, { color: colors.text }]}>
-              صفحة {currentPage} • الجزء {juz}
-            </Text>
-            <Text style={[styles.headerSubtitle, { color: colors.text }]}>
-              حزب {hizb.globalHizb} • الربع {rubInHizb} • المنزل {manzil}
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.headerButton} onPress={() => setShowBookmarkSheet(true)}>
-          <Bookmark
-            size={24}
-            color={currentBookmark ? getBookmarkColor(currentBookmark.type) : colors.text}
-            fill={currentBookmark ? getBookmarkColor(currentBookmark.type) : 'transparent'}
-          />
-        </TouchableOpacity>
-      </View>
-
+    <View style={[styles.container, { backgroundColor: pageBg }]}>
+      <SystemBars light={palette.dark} />
+      {/* الصفحة تُرسم بأكبر مقاس ممكن بنسبة الصورة الحقيقية داخل المساحة الآمنة،
+          والهيدر والفوتر عائمان فوقها بـ position:absolute فلا يأخذان أي مساحة تخطيط.
+          أي شريط متبقٍّ هو فرق نسبة الصورة نفسه، ولونه = لون ورق الصفحة فلا يُرى. */}
       <FlatList
         ref={listRef}
+        style={styles.list}
         data={PAGES}
         horizontal
         pagingEnabled
@@ -339,33 +345,78 @@ export default function QuranScreen() {
 
       <View
         pointerEvents={showUI ? 'auto' : 'none'}
+        style={[styles.header, {
+          opacity: showUI ? 1 : 0,
+          paddingTop: insets.top + 8,
+          backgroundColor: palette.chromeBg,
+          borderBottomColor: palette.chromeBorder,
+        }]}
+      >
+        <TouchableOpacity style={styles.headerButton} onPress={() => setShowMenu(true)}>
+          <MoreVertical size={24} color={palette.textPrimary} />
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={() => router.push('/surah-index' as any)}>
+          <View style={styles.headerCenter}>
+            {/* رقم الصفحة + اسم السورة في صف واحد على خط قاعدة واحد، وفاصل واحد بينهما.
+                (التخطيط LTR فالرقم يُوضع أولاً ليظهر على يسار اسم السورة) */}
+            <View style={styles.titleRow}>
+              <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>{currentPage}</Text>
+              <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>•</Text>
+              <Text style={[styles.headerTitle, { color: palette.textPrimary }]} numberOfLines={1}>
+                {surah?.name || 'القرآن الكريم'}
+              </Text>
+            </View>
+            <Text style={[styles.headerJuz, { color: palette.accent }]}>الجزء {juz}</Text>
+            <Text style={[styles.headerSubtitle, { color: palette.textPrimary }]}>
+              حزب {hizb.globalHizb} • الربع {rubInHizb} • المنزل {manzil}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* مكان فارغ بنفس عرض زر القائمة ليبقى العنوان في المنتصف تماماً */}
+        <View style={styles.headerButton}>
+          <View style={{ width: 24, height: 24 }} />
+        </View>
+      </View>
+
+      <View
+        pointerEvents={showUI ? 'auto' : 'none'}
         style={[styles.bottomBar, {
           opacity: showUI ? 1 : 0,
           paddingBottom: insets.bottom + 12,
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
+          backgroundColor: palette.chromeBg,
+          borderTopColor: palette.chromeBorder,
         }]}
       >
-        <TouchableOpacity
-          style={[styles.bottomButton, { backgroundColor: colors.surfaceLight }]}
-          onPress={() => router.push('/surah-index' as any)}
-        >
-          <List size={20} color={colors.gold} />
-          <Text style={[styles.bottomButtonText, { color: colors.text }]}>الفهرس</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.bottomButton, { backgroundColor: colors.surfaceLight }]}
-          onPress={() => router.push({ pathname: '/tafsir' as any, params: { page: String(currentPage) } })}
-        >
-          <BookOpen size={20} color={colors.gold} />
-          <Text style={[styles.bottomButtonText, { color: colors.text }]}>التفسير</Text>
-        </TouchableOpacity>
+        {BOTTOM_ACTIONS.map(action => {
+          const isBookmark = action.key === 'bookmarks';
+          const bookmarkColor = currentBookmark ? getBookmarkColor(currentBookmark.type) : palette.accent;
+          const Icon = action.Icon;
+          return (
+            <TouchableOpacity
+              key={action.key}
+              style={[styles.bottomButton, { backgroundColor: palette.chromeButtonBg }]}
+              onPress={() => {
+                if (action.key === 'bookmarks') setShowBookmarkSheet(true);
+                else if (action.key === 'index') router.push('/surah-index' as any);
+                else router.push({ pathname: '/tafsir' as any, params: { page: String(currentPage) } });
+              }}
+            >
+              <Icon
+                size={20}
+                color={isBookmark ? bookmarkColor : palette.accent}
+                fill={isBookmark && currentBookmark ? bookmarkColor : 'transparent'}
+              />
+              <Text style={[styles.bottomButtonText, { color: palette.textPrimary }]}>{action.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       {toast && (
-        <View style={[styles.notification, { backgroundColor: colors.success }]}>
-          <Text style={styles.notificationText}>{toast}</Text>
+        <View style={[styles.notification, { backgroundColor: palette.toastBg }]}>
+          <Text style={[styles.notificationText, { color: palette.toastText }]}>{toast}</Text>
         </View>
       )}
 
@@ -385,7 +436,7 @@ export default function QuranScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  systemStrip: { position: 'absolute', left: 0, right: 0, zIndex: 5 },
+  list: { flex: 1 },
   header: {
     position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -393,23 +444,26 @@ const styles = StyleSheet.create({
   },
   headerButton: { padding: 8 },
   headerCenter: { alignItems: 'center' },
-  headerTitle: { fontSize: 20, fontWeight: '700' },
+  // رقم الصفحة واسم السورة على خط قاعدة واحد
+  titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  headerTitle: { fontSize: 20, lineHeight: 26, fontWeight: '700' },
+  headerJuz: { fontSize: 14, fontWeight: '600', marginTop: 2 },
   headerSubtitle: { fontSize: 14, marginTop: 2 },
   bottomBar: {
     position: 'absolute', bottom: 0, left: 0, right: 0,
-    flexDirection: 'row', justifyContent: 'center',
-    gap: 16, paddingTop: 8, borderTopWidth: 1,
+    flexDirection: 'row-reverse', justifyContent: 'center',
+    gap: 10, paddingTop: 8, borderTopWidth: 1,
   },
   bottomButton: {
     flexDirection: 'row', alignItems: 'center',
-    gap: 8, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 20,
+    gap: 6, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20,
   },
   bottomButtonText: { fontSize: 14, fontWeight: '600' },
   notification: {
     position: 'absolute', top: 120, left: 20, right: 20,
     padding: 16, borderRadius: 12, alignItems: 'center',
   },
-  notificationText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  notificationText: { fontSize: 16, fontWeight: '600' },
 
   // الوضع الأفقي
   landscapeControls: {
@@ -425,5 +479,5 @@ const styles = StyleSheet.create({
   speedChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, borderWidth: 1 },
   speedChipText: { fontSize: 12, fontWeight: '600' },
   autoScrollBtn: { padding: 13, borderRadius: 16, alignItems: 'center' },
-  autoScrollBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  autoScrollBtnText: { fontSize: 15, fontWeight: '700' },
 });

@@ -1,6 +1,7 @@
 import NetInfo from '@react-native-community/netinfo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Audio, AVPlaybackStatus } from 'expo-av';
+// ملاحظة: expo-av أُزيل من Expo SDK بدءاً من الإصدار 55، لذلك نستخدم expo-audio (AudioPlayer).
+import { createAudioPlayer, setAudioModeAsync, type AudioPlayer, type AudioStatus } from 'expo-audio';
 // ملاحظة: في Expo SDK 54 دوال الـ API القديم (getInfoAsync / createDownloadResumable ...)
 // نُقلت إلى expo-file-system/legacy، واستدعاؤها من المسار الرئيسي يرمي خطأ عند التشغيل.
 import * as FileSystem from 'expo-file-system/legacy';
@@ -66,6 +67,9 @@ const DOWNLOADED_FILES_KEY = 'AUDIO_DOWNLOADED_FILES';
 const PLAYBACK_SPEED_KEY = 'AUDIO_PLAYBACK_SPEED';
 const AUDIO_DIR_NAME = 'quran_audio';
 
+/** فاصل تحديثات الحالة الذي تتوقعه الواجهة (نصف ثانية) — نفس القيمة الافتراضية في expo-av. */
+const STATUS_UPDATE_INTERVAL_MS = 500;
+
 export const SPEED_OPTIONS: PlaybackSpeed[] = [0.75, 1, 1.25, 1.5, 2];
 export const SPEED_LABELS: Record<PlaybackSpeed, string> = {
   0.75: '0.75×',
@@ -81,6 +85,9 @@ const localUriFor = (sheikhId: string, surahNumber: number) =>
   `${sheikhDir(sheikhId)}${surahFileName(surahNumber)}`;
 const downloadKeyOf = (sheikhId: string, surahNumber: number) => `${sheikhId}_${surahNumber}`;
 
+/** ثواني expo-audio → مللي ثانية للواجهة */
+const toMillis = (seconds: number) => Math.round((seconds || 0) * 1000);
+
 export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
   const [currentSurah, setCurrentSurah] = useState<number | null>(null);
   const [currentSheikhId, setCurrentSheikhId] = useState<string | null>(null);
@@ -94,7 +101,8 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
   const [playbackSpeed, setPlaybackSpeedState] = useState<PlaybackSpeed>(1);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('none');
 
-  const soundRef = useRef<Audio.Sound | null>(null);
+  const playerRef = useRef<AudioPlayer | null>(null);
+  const statusSubRef = useRef<{ remove: () => void } | null>(null);
   const isLoadingRef = useRef(false);
   const wasPlayingRef = useRef(false);
   const isFinishedRef = useRef(false);
@@ -109,6 +117,34 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => { repeatModeRef.current = repeatMode; }, [repeatMode]);
   useEffect(() => { playbackSpeedRef.current = playbackSpeed; }, [playbackSpeed]);
   useEffect(() => { downloadedRef.current = downloadedFiles; }, [downloadedFiles]);
+
+  /** إزالة مستمع الحالة ثم إفراغ المشغل — مقابل setOnPlaybackStatusUpdate(null) + unloadAsync() */
+  const releasePlayer = useCallback(() => {
+    const player = playerRef.current;
+    playerRef.current = null;
+
+    const sub = statusSubRef.current;
+    statusSubRef.current = null;
+    if (sub) {
+      try {
+        sub.remove();
+      } catch {
+        // قد يكون الاشتراك أُزيل مع إفراغ المشغل
+      }
+    }
+
+    if (!player) return;
+    try {
+      player.pause();
+    } catch {
+      // الصوت قد يكون أُفرغ أثناء التنقل
+    }
+    try {
+      player.remove();
+    } catch {
+      // الصوت قد يكون أُفرغ أثناء التنقل
+    }
+  }, []);
 
   // ── التحميل الأولي + وضع الصوت + متابعة حالة التطبيق ──
   useEffect(() => {
@@ -142,23 +178,28 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
       }
     })();
 
-    Audio.setAudioModeAsync({
-      allowsRecordingIOS: false,
-      playsInSilentModeIOS: true,
-      shouldDuckAndroid: true,
-      playThroughEarpieceAndroid: false,
-      staysActiveInBackground: true,
+    // مقابل Audio.setAudioModeAsync في expo-av، بنفس الخيارات:
+    //   allowsRecordingIOS: false          -> allowsRecording: false
+    //   playsInSilentModeIOS: true         -> playsInSilentMode: true
+    //   shouldDuckAndroid: true            -> interruptionMode: 'duckOthers'
+    //   playThroughEarpieceAndroid: false  -> shouldRouteThroughEarpiece: false
+    //   staysActiveInBackground: true      -> shouldPlayInBackground: true
+    setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+      interruptionMode: 'duckOthers',
+      shouldRouteThroughEarpiece: false,
+      shouldPlayInBackground: true,
     }).catch(() => {});
 
     const appStateSub = AppState.addEventListener('change', async (nextState) => {
-      const sound = soundRef.current;
-      if (!sound) return;
+      const player = playerRef.current;
+      if (!player) return;
       try {
         if (nextState === 'active') {
-          if (wasPlayingRef.current) await sound.playAsync();
+          if (wasPlayingRef.current) player.play();
         } else {
-          const status = await sound.getStatusAsync();
-          wasPlayingRef.current = status.isLoaded && status.isPlaying;
+          wasPlayingRef.current = player.isLoaded && player.playing;
         }
       } catch {
         // الصوت قد يكون أُفرغ أثناء التنقل
@@ -167,14 +208,9 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
 
     return () => {
       appStateSub.remove();
-      const sound = soundRef.current;
-      if (sound) {
-        sound.setOnPlaybackStatusUpdate(null);
-        sound.unloadAsync().catch(() => {});
-        soundRef.current = null;
-      }
+      releasePlayer();
     };
-  }, []);
+  }, [releasePlayer]);
 
   const isFileDownloaded = useCallback(
     (sheikhId: string, surahNumber: number): boolean => !!downloadedFiles[sheikhId]?.[surahNumber],
@@ -274,30 +310,34 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
     onNextRef.current = cb;
   }, []);
 
-  const onPlaybackStatusUpdate = useCallback(async (status: AVPlaybackStatus) => {
+  const onPlaybackStatusUpdate = useCallback(async (status: AudioStatus) => {
     if (!status.isLoaded) {
       if (status.error) console.warn('Playback error:', status.error);
       return;
     }
 
-    if (status.positionMillis !== progressRef.current) {
-      progressRef.current = status.positionMillis;
-      setProgress(status.positionMillis);
+    // expo-audio يعطي الثواني، والواجهة تعمل بالمللي ثانية كما كانت
+    const positionMillis = toMillis(status.currentTime);
+    if (positionMillis !== progressRef.current) {
+      progressRef.current = positionMillis;
+      setProgress(positionMillis);
     }
-    const dur = status.durationMillis ?? 0;
+    const dur = toMillis(status.duration);
     if (dur !== durationRef.current) {
       durationRef.current = dur;
       setDuration(dur);
     }
-    setIsPlaying(status.isPlaying);
+    setIsPlaying(status.playing);
     setIsLoading(status.isBuffering);
 
     if (status.didJustFinish) {
-      const sound = soundRef.current;
+      const player = playerRef.current;
       setIsPlaying(false);
-      if (repeatModeRef.current === 'one' && sound) {
+      if (repeatModeRef.current === 'one' && player) {
         isFinishedRef.current = false;
-        await sound.replayAsync();
+        // مقابل replayAsync(): الرجوع للبداية ثم التشغيل
+        await player.seekTo(0).catch(() => {});
+        player.play();
       } else if (repeatModeRef.current === 'all' && onNextRef.current) {
         isFinishedRef.current = false;
         onNextRef.current();
@@ -305,10 +345,10 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
         isFinishedRef.current = true;
         progressRef.current = 0;
         setProgress(0);
-        if (sound) {
+        if (player) {
           // الإيقاف أولاً ثم الرجوع لبداية الملف، الترتيب مهم
-          await sound.stopAsync().catch(() => {});
-          await sound.setPositionAsync(0).catch(() => {});
+          player.pause();
+          await player.seekTo(0).catch(() => {});
         }
       }
     }
@@ -320,20 +360,21 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
     setIsLoading(true);
 
     try {
-      if (soundRef.current) {
-        soundRef.current.setOnPlaybackStatusUpdate(null);
-        await soundRef.current.unloadAsync().catch(() => {});
-        soundRef.current = null;
-      }
+      releasePlayer();
 
-      const { sound } = await Audio.Sound.createAsync(
-        { uri },
-        { shouldPlay: true, rate: playbackSpeedRef.current, shouldCorrectPitch: true },
-        onPlaybackStatusUpdate
-      );
+      // مقابل Audio.Sound.createAsync({ uri }, { shouldPlay, rate, shouldCorrectPitch }, cb)
+      const player = createAudioPlayer({ uri }, { updateInterval: STATUS_UPDATE_INTERVAL_MS });
+
+      // التكرار يُدار يدوياً عبر didJustFinish (كما في expo-av)، لذا نُبقي loop مغلقاً
+      player.loop = false;
+      player.shouldCorrectPitch = true;
+      player.setPlaybackRate(playbackSpeedRef.current);
 
       isFinishedRef.current = false;
-      soundRef.current = sound;
+      playerRef.current = player;
+      statusSubRef.current = player.addListener('playbackStatusUpdate', onPlaybackStatusUpdate);
+      player.play();
+
       progressRef.current = 0;
       setCurrentSurah(surahNumber);
       setCurrentSheikhId(sheikhId);
@@ -346,7 +387,7 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
       isLoadingRef.current = false;
       setIsLoading(false);
     }
-  }, [onPlaybackStatusUpdate]);
+  }, [onPlaybackStatusUpdate, releasePlayer]);
 
   const playOnline = useCallback(async (url: string, surahNumber: number, sheikhId: string) => {
     if (!(await checkInternetConnection())) {
@@ -366,9 +407,10 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
   }, [loadAndPlay]);
 
   const pauseAudio = useCallback(async () => {
-    if (!soundRef.current) return;
+    const player = playerRef.current;
+    if (!player) return;
     try {
-      await soundRef.current.pauseAsync();
+      player.pause();
       setIsPlaying(false);
     } catch (e) {
       console.warn('pauseAudio error:', e);
@@ -376,16 +418,15 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const resumeAudio = useCallback(async () => {
-    const sound = soundRef.current;
-    if (!sound) return;
+    const player = playerRef.current;
+    if (!player) return;
     try {
       if (isFinishedRef.current) {
         isFinishedRef.current = false;
-        await sound.setPositionAsync(0);
+        await player.seekTo(0);
       }
-      const status = await sound.getStatusAsync();
-      if (!status.isLoaded) return;
-      await sound.playAsync();
+      if (!player.isLoaded) return;
+      player.play();
       setIsPlaying(true);
     } catch (e) {
       console.warn('resumeAudio error:', e);
@@ -393,10 +434,12 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const seekTo = useCallback(async (position: number) => {
-    if (!soundRef.current) return;
+    const player = playerRef.current;
+    if (!player) return;
     const clamped = Math.max(0, Math.min(position, durationRef.current));
     try {
-      await soundRef.current.setPositionAsync(clamped);
+      // الواجهة ترسل مللي ثانية، وexpo-audio يستقبل ثواني
+      await player.seekTo(clamped / 1000);
     } catch (e) {
       console.warn('seekTo error:', e);
     }
@@ -409,9 +452,12 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
   const setPlaybackSpeed = useCallback(async (speed: PlaybackSpeed) => {
     setPlaybackSpeedState(speed);
     AsyncStorage.setItem(PLAYBACK_SPEED_KEY, String(speed)).catch(() => {});
-    if (soundRef.current) {
+    const player = playerRef.current;
+    if (player) {
       try {
-        await soundRef.current.setRateAsync(speed, true);
+        // مقابل setRateAsync(speed, true)
+        player.shouldCorrectPitch = true;
+        player.setPlaybackRate(speed);
       } catch (e) {
         console.warn('Speed change error:', e);
       }
@@ -423,13 +469,7 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const stopAudio = useCallback(async () => {
-    const sound = soundRef.current;
-    soundRef.current = null;
-    if (sound) {
-      sound.setOnPlaybackStatusUpdate(null);
-      await sound.stopAsync().catch(() => {});
-      await sound.unloadAsync().catch(() => {});
-    }
+    releasePlayer();
     progressRef.current = 0;
     durationRef.current = 0;
     setCurrentSurah(null);
@@ -438,7 +478,7 @@ export const AudioProvider = ({ children }: { children: React.ReactNode }) => {
     setIsLoading(false);
     setProgress(0);
     setDuration(0);
-  }, []);
+  }, [releasePlayer]);
 
   const value = useMemo<AudioContextType>(() => ({
     currentSurah,

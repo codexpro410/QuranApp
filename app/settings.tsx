@@ -2,22 +2,25 @@ import MethodPickerModal from '@/components/MethodPickerModal';
 import { useHifz } from '@/contexts/HifzContext';
 import { PAGE_STYLES } from '@/constants/pageStyles';
 import { usePageColor } from '@/contexts/PageColorContext';
-import { CALCULATION_METHODS, PrayerName, usePrayer } from '@/contexts/PrayerContext';
+import { CALCULATION_METHODS, PrayerName, formatTime as formatClockTime, usePrayer } from '@/contexts/PrayerContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { ensureNotificationPermission } from '@/utils/notifications';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
+import ScreenHeader from '@/components/ScreenHeader';
+import TimePickerField from '@/components/TimePickerField';
+import { useAzkar } from '@/contexts/AzkarContext';
 import SystemBars from '@/components/SystemBars';
 import {
   Bell, BookOpen, Calculator,
   Clock, Eye, Info,
   MapPin, Maximize,
-  Sunrise, Type, X,
+  Sunrise, Type,
 } from 'lucide-react-native';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator, Alert, ScrollView, StyleSheet, Switch,
-  Text, TouchableOpacity, View,
+  Linking, Text, TouchableOpacity, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -45,6 +48,12 @@ export default function SettingsScreen() {
   } = usePageColor();
   const { settings: hifzSettings, updateSettings: updateHifz } = useHifz();
   const { settings: prayerSettings, updateSettings: updatePrayer, prayers } = usePrayer();
+
+  const {
+    notificationSettings: azkarNotif, updateNotificationSettings: updateAzkarNotif,
+    notificationPermission, refreshNotificationPermission, masaaTimeToday,
+  } = useAzkar();
+  useEffect(() => { refreshNotificationPermission(); }, [refreshNotificationPermission]);
 
   const [locLoading, setLocLoading] = useState(false);
   const [methodModalVisible, setMethodModalVisible] = useState(false);
@@ -105,13 +114,7 @@ export default function SettingsScreen() {
     <View style={[styles.container, { paddingTop: insets.top, backgroundColor: colors.background }]}>
       <SystemBars light={mode === 'dark'} />
 
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <TouchableOpacity style={[styles.closeButton, { backgroundColor: colors.surface }]} onPress={() => router.back()}>
-          <X size={22} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.headerText, { color: colors.text }]}>الإعدادات</Text>
-        <View style={styles.placeholder} />
-      </View>
+      <ScreenHeader title="الإعدادات" />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
 
@@ -412,6 +415,66 @@ export default function SettingsScreen() {
           )}
         </View>
 
+        {/* ── مواعيد أذكار الصباح والمساء ── */}
+        <Text style={[styles.sectionTitle, { color: colors.textSecondary, marginTop: 24 }]}>مواعيد الأذكار</Text>
+
+        <View style={[styles.settingItem, { backgroundColor: colors.surface, borderColor: colors.border, flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
+          {(notificationPermission === 'denied' || notificationPermission === 'unsupported') && (
+            <View style={[styles.azkarWarn, { backgroundColor: colors.error + '1A', borderColor: colors.error + '55' }]}>
+              <Text style={[styles.azkarWarnText, { color: colors.error }]}>
+                {notificationPermission === 'denied'
+                  ? 'الإشعارات غير مسموحة للتطبيق، فلن تصلك التذكيرات.'
+                  : 'الإشعارات غير مدعومة في هذه البيئة (مثل Expo Go على أندرويد أو الويب).'}
+              </Text>
+              {notificationPermission === 'denied' && (
+                <TouchableOpacity onPress={() => Linking.openSettings().catch(() => {})}>
+                  <Text style={[styles.azkarWarnLink, { color: colors.gold }]}>فتح إعدادات الجهاز</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
+          <View style={styles.azkarRow}>
+            <View style={{ flex: 1 }}>
+              <TimePickerField
+                label="أذكار الصباح"
+                icon={<Sunrise size={20} color={colors.gold} />}
+                value={azkarNotif.sabahTime}
+                onChange={t => updateAzkarNotif({ sabahTime: t })}
+              />
+            </View>
+            <Switch
+              value={azkarNotif.sabahEnabled}
+              onValueChange={v => updateAzkarNotif({ sabahEnabled: v })}
+              trackColor={{ false: colors.surfaceLight, true: colors.gold + '80' }}
+              thumbColor={azkarNotif.sabahEnabled ? colors.gold : colors.textSecondary}
+            />
+          </View>
+          <View style={[styles.azkarDivider, { backgroundColor: colors.border }]} />
+          <View style={styles.azkarRow}>
+            <View style={{ flex: 1 }}>
+              {/* أذكار المساء تُحسب تلقائياً من وقت العصر (١٥ دقيقة بعده) — لا وقت يدوي */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Sunrise size={20} color={colors.goldDark} style={{ transform: [{ scaleY: -1 }] }} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.settingTitle, { color: colors.text, fontSize: 14 }]}>أذكار المساء</Text>
+                  <Text style={[styles.settingSubtitle, { color: colors.textSecondary }]}>
+                    {masaaTimeToday
+                      ? `تلقائياً بعد العصر بـ15 دقيقة • ${formatClockTime(masaaTimeToday)}`
+                      : 'تلقائياً بعد العصر بـ15 دقيقة'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+            <Switch
+              value={azkarNotif.masaaEnabled}
+              onValueChange={v => updateAzkarNotif({ masaaEnabled: v })}
+              trackColor={{ false: colors.surfaceLight, true: colors.gold + '80' }}
+              thumbColor={azkarNotif.masaaEnabled ? colors.gold : colors.textSecondary}
+            />
+          </View>
+        </View>
+
         {/* ── ميزات القراءة ── */}
         <Text style={[styles.sectionTitle, { color: colors.textSecondary, marginTop: 24 }]}>ميزات القراءة</Text>
 
@@ -470,14 +533,12 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  azkarRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  azkarDivider: { height: StyleSheet.hairlineWidth },
+  azkarWarn: { borderWidth: 1, borderRadius: 12, padding: 10, gap: 6 },
+  azkarWarnText: { fontSize: 12, lineHeight: 20, textAlign: 'right' },
+  azkarWarnLink: { fontSize: 13, fontWeight: '700', textAlign: 'right' },
   container:   { flex: 1 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1,
-  },
-  closeButton: { padding: 8, borderRadius: 20 },
-  headerText:  { fontSize: 18, fontWeight: '700' },
-  placeholder: { width: 40 },
   content:     { padding: 16, paddingBottom: 40 },
   sectionTitle:{ fontSize: 14, fontWeight: '600', marginBottom: 12, marginLeft: 4 },
   settingItem: {
