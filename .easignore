@@ -14,3 +14,6 @@ web-build/
 # Temp files
 temp-archive/
 *.log
+
+tools
+*.zip

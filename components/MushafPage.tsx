@@ -61,10 +61,13 @@ function bundledSize(source: unknown): Size | null {
  */
 function designBoxSize(frame: { width: number; height: number }): Size | null {
   if (frame.width <= 0 || frame.height <= 0) return null;
-  const scale = frame.height / DESIGN_HEIGHT;
+  // التكبير بالارتفاع كما كان، لكن لا يتجاوز عرض الشاشة أبداً:
+  // في نسخة الـ APK (edge-to-edge) يكون ارتفاع النافذة أكبر منه في Expo Go،
+  // فكان الصندوق يصير أعرض من الشاشة ويُقصّ الكلام من الجانبين.
+  const scale = Math.min(frame.height / DESIGN_HEIGHT, frame.width / DESIGN_WIDTH);
   return {
-    width: Math.max(1, Math.ceil(DESIGN_WIDTH * scale)),
-    height: Math.max(1, Math.ceil(frame.height)),
+    width: Math.max(1, Math.min(Math.ceil(frame.width), Math.ceil(DESIGN_WIDTH * scale))),
+    height: Math.max(1, Math.ceil(DESIGN_HEIGHT * scale)),
   };
 }
 

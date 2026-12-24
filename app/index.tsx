@@ -44,7 +44,7 @@ const SPEED_OPTIONS = [
 // ترتيب أزرار الشريط السفلي (من اليمين لليسار على الشاشة): العلامات المرجعية ← الفهرس ← التفسير.
 // لتغيير الترتيب عدّل هذه المصفوفة فقط. (تُعرض بـ row-reverse لأن التطبيق LTR والنص عربي)
 const BOTTOM_ACTIONS = [
-  { key: 'bookmarks', label: 'وضع علامة', Icon: Bookmark },
+  { key: 'bookmarks', label: 'العلامات', Icon: Bookmark },
   { key: 'index', label: 'الفهرس', Icon: List },
   { key: 'tafsir', label: 'التفسير', Icon: BookOpen },
 ] as const;
@@ -101,7 +101,8 @@ export default function QuranScreen() {
   // ── نفس مقاس الصفحة تماماً (ملء الشاشة) لكن مُزاحة لأسفل بمقدار شريط الحالة ──
   // الحجم لم يتغير؛ الزائد من أسفل الصفحة يقع خلف شريط التنقل (هامش الصفحة السفلي فارغ أصلاً).
   const frameWidth = width;
-  const frameHeight = Math.max(0, height - keyboardHeight);
+  // المساحة الحرة فعلاً: بين شريط الحالة وشريط التنقل (الإزاحة العلوية كانت تُضاف فوق الارتفاع الكامل فيقع الجزء السفلي خلف الشريط)
+  const frameHeight = Math.max(0, height - keyboardHeight - insets.top - (keyboardHeight > 0 ? 0 : insets.bottom));
 
   const portraitFrame: PageFrame = useMemo(
     () => ({ width: frameWidth, height: frameHeight, top: insets.top, left: 0 }),
@@ -372,10 +373,10 @@ export default function QuranScreen() {
             {/* رقم الصفحة + اسم السورة في صف واحد على خط قاعدة واحد، وفاصل واحد بينهما.
                 (التخطيط LTR فالرقم يُوضع أولاً ليظهر على يسار اسم السورة) */}
             <View style={styles.titleRow}>
-              <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>ص {currentPage}</Text>
+              <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>{currentPage}</Text>
               <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>•</Text>
               <Text style={[styles.headerTitle, { color: palette.textPrimary }]} numberOfLines={1}>
-                 سورة {surah?.name || 'القرآن الكريم'}
+                {surah?.name || 'القرآن الكريم'}
               </Text>
             </View>
             <Text style={[styles.headerJuz, { color: palette.accent }]}>الجزء {juz}</Text>
@@ -386,10 +387,9 @@ export default function QuranScreen() {
         </TouchableOpacity>
 
         {/* مكان فارغ بنفس عرض زر القائمة ليبقى العنوان في المنتصف تماماً */}
-
-        <TouchableOpacity style={styles.headerButton} onPress={() => router.push('/bookmarks' as any)}>
-          <Bookmark size={24} color={palette.textPrimary} />
-        </TouchableOpacity>
+        <View style={styles.headerButton}>
+          <View style={{ width: 24, height: 24 }} />
+        </View>
       </View>
 
       <View
